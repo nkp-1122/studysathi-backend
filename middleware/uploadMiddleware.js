@@ -1,4 +1,5 @@
 import multer from 'multer';
+import path from 'path';
 import { ensureUploadsDir } from '../config/paths.js';
 
 const getSafeFileName = (fileName) => fileName.replace(/\s+/g, '-').replace(/[^a-zA-Z0-9._-]/g, '');

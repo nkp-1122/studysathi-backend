@@ -13,6 +13,7 @@ import vivaRoutes from './routes/vivaRoutes.js';
 dotenv.config({ path: path.join(BACKEND_DIR, '.env') });
 
 const app = express();
+const isVercelRuntime = Boolean(process.env.VERCEL);
 const allowedOrigins = String(process.env.CORS_ORIGIN || '')
   .split(',')
   .map((origin) => origin.trim())
@@ -32,10 +33,29 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'StudySathi API' });
 });
 
-ensureUploadsDir();
 getUploadSearchPaths().forEach((uploadsPath) => {
   app.use('/api/uploads', express.static(uploadsPath));
 });
+
+const ensureApiReady = async (_req, res, next) => {
+  try {
+    validateProductionEnv();
+    await connectDB();
+    return next();
+  } catch (error) {
+    console.error('Request initialization failed:', error);
+    return res.status(500).json({
+      message: 'Server initialization failed',
+      error: process.env.NODE_ENV === 'production' ? undefined : error.message,
+    });
+  }
+};
+
+app.use('/api/auth', ensureApiReady);
+app.use('/api/notes', ensureApiReady);
+app.use('/api/pyqs', ensureApiReady);
+app.use('/api/vivas', ensureApiReady);
+
 app.use('/api/auth', authRoutes);
 app.use('/api/notes', noteRoutes);
 app.use('/api/pyqs', pyqRoutes);
@@ -63,7 +83,8 @@ if (hasFrontendBuild) {
 }
 
 app.use((error, _req, res, _next) => {
-  res.status(400).json({ message: error.message || 'Request failed' });
+  const statusCode = Number(error?.status || error?.statusCode || 500);
+  res.status(statusCode).json({ message: error.message || 'Request failed' });
 });
 
 const validateProductionEnv = () => {
@@ -80,15 +101,21 @@ const validateProductionEnv = () => {
 
 const PORT = Number(process.env.PORT || 5000);
 
-validateProductionEnv();
+const startServer = async () => {
+  validateProductionEnv();
+  ensureUploadsDir();
+  await connectDB();
 
-connectDB()
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
-    });
-  })
-  .catch((error) => {
-    console.error('MongoDB connection failed:', error.message);
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+};
+
+if (!isVercelRuntime) {
+  startServer().catch((error) => {
+    console.error('Server startup failed:', error.message);
     process.exit(1);
   });
+}
+
+export default app;

@@ -1,6 +1,9 @@
 import mongoose from 'mongoose';
 import Pyq from '../models/Pyq.js';
 
+let connectionPromise;
+let indexesSynced = false;
+
 const dropLegacyPyqIndexes = async () => {
   const existingIndexes = await Pyq.collection.indexes().catch((error) => {
     if (error?.codeName === 'NamespaceNotFound') {
@@ -32,12 +35,41 @@ const dropLegacyPyqIndexes = async () => {
   }
 };
 
-const connectDB = async () => {
-  const mongoUri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/studysathi';
-  await mongoose.connect(mongoUri);
+const syncPyqIndexes = async () => {
+  if (indexesSynced) {
+    return;
+  }
+
   await dropLegacyPyqIndexes();
   await Pyq.syncIndexes();
-  console.log('MongoDB connected');
+  indexesSynced = true;
+};
+
+const connectDB = async () => {
+  const mongoUri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/studysathi';
+
+  if (mongoose.connection.readyState === 1) {
+    await syncPyqIndexes();
+    return mongoose.connection;
+  }
+
+  if (connectionPromise) {
+    return connectionPromise;
+  }
+
+  connectionPromise = mongoose
+    .connect(mongoUri)
+    .then(async () => {
+      await syncPyqIndexes();
+      console.log('MongoDB connected');
+      return mongoose.connection;
+    })
+    .catch((error) => {
+      connectionPromise = null;
+      throw error;
+    });
+
+  return connectionPromise;
 };
 
 export default connectDB;
